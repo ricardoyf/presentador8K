@@ -1,4 +1,4 @@
-# PresentadorFotos NAS v2.5
+# PresentadorFotos NAS v2.6
 
 Presentador de fotos para Ubuntu y Windows pensado para la biblioteca del NAS de Ricardo.
 
@@ -6,7 +6,7 @@ Presentador de fotos para Ubuntu y Windows pensado para la biblioteca del NAS de
 - Busca recursivamente fotos cuyo nombre contenga `copia` o `ENC` (sin distinguir mayusculas).
 - Filtra por un intervalo inclusivo de anos (por ejemplo, 2003-2005).
 - Duracion configurable; valor inicial: 5 segundos y minimo seguro de 2 segundos.
-- Presentacion de una foto o mosaico 2x2 de cuatro fotos Full HD.
+- Presentacion de una foto, mosaico 2x1 de dos fotos o mosaico 2x2 de cuatro fotos Full HD.
 - Primero indexa todo el intervalo y despues realiza una baraja global; asi elimina el sesgo cronologico de carpetas y meses.
 - Cada foto aparece una sola vez por ciclo. En el mosaico no hay duplicados y tampoco se reutilizan las cuatro fotos de la pantalla inmediatamente anterior.
 - Cuenta atras visible y parada automatica configurable; el valor predeterminado es 1 hora.
