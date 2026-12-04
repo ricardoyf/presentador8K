@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Presentador Fotos NAS v2.4 para Windows."""
+"""Presentador Fotos NAS v2.7 para Windows."""
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+from indice_windows import IndexPanel, MediaIndex
+
 from PIL import Image, ImageOps, ImageTk
 
 try:
@@ -24,12 +26,15 @@ except ImportError:
     pass
 
 
-APP_VERSION = "2.4"
+APP_VERSION = "2.7"
 PHOTO_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif"}
 NAME_FILTER = re.compile(r"(?:copia|enc)", re.IGNORECASE)
 DATE_IN_NAME = re.compile(r"(?<!\d)(?P<year>(?:19|20)\d{2})[-_.]?(?P<month>0[1-9]|1[0-2])[-_.]?(?:0[1-9]|[12]\d|3[01])(?!\d)")
 YEAR_PART = re.compile(r"^(?:19|20)\d{2}$")
 CONFIG = Path(os.environ.get("APPDATA", Path.home())) / "PresentadorFotosNAS" / "config.json"
+
+INDEX_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "PresentadorFotosNAS" / "indices"
+MODES = {"Una foto": 1, "Dos fotos (2×1)": 2, "Cuatro fotos (2×2)": 4}
 
 
 def photo_year(path: Path, root: Path) -> int | None:
@@ -46,6 +51,12 @@ def photo_year(path: Path, root: Path) -> int | None:
     return None
 
 
+def classify_photo(path: Path, root: Path) -> int | None:
+    if path.suffix.lower() in PHOTO_EXTS and NAME_FILTER.search(path.stem):
+        return photo_year(path, root)
+    return None
+
+
 def scan_year(root: Path, year: int) -> list[Path]:
     scan_root = root / str(year)
     if not scan_root.is_dir():
@@ -54,9 +65,7 @@ def scan_year(root: Path, year: int) -> list[Path]:
     for base, _, files in os.walk(scan_root):
         for name in files:
             path = Path(base) / name
-            if path.suffix.lower() not in PHOTO_EXTS or not NAME_FILTER.search(path.stem):
-                continue
-            if photo_year(path, root) == year:
+            if classify_photo(path, root) == year:
                 photos.append(path)
     random.shuffle(photos)
     return photos
@@ -97,10 +106,11 @@ class RandomDeck:
 
 
 class Slideshow(tk.Toplevel):
-    def __init__(self, owner, photos: list[Path], seconds: float, minutes: int):
+    def __init__(self, owner, photos: list[Path], seconds: float, minutes: int, amount: int):
         super().__init__(owner)
         self.owner = owner
         self.deck = RandomDeck(photos)
+        self.amount = amount
         self.seconds = seconds
         self.ends_at = time.monotonic() + minutes * 60
         self.job = None
@@ -127,13 +137,14 @@ class Slideshow(tk.Toplevel):
         if self.job:
             self.after_cancel(self.job)
         try:
-            paths = self.deck.draw(4)
+            paths = self.deck.draw(self.amount)
         except ValueError:
             self.job = self.after(500, self.show_next)
             return
         width = max(800, self.winfo_width())
         height = max(600, self.winfo_height())
-        cell_w, cell_h = width // 2, height // 2
+        columns = 1 if self.amount == 1 else 2
+        cell_w, cell_h = width // columns, height // (self.amount // columns)
         loaded = []
         for path in paths:
             try:
@@ -149,7 +160,7 @@ class Slideshow(tk.Toplevel):
         self.canvas.delete("photo")
         for index, image in enumerate(loaded):
             if image:
-                self.canvas.create_image((index % 2) * cell_w, (index // 2) * cell_h,
+                self.canvas.create_image((index % columns) * cell_w, (index // columns) * cell_h,
                                          image=image, anchor="nw", tags="photo")
         self.job = self.after(max(2000, int(self.seconds * 1000)), self.show_next)
 
@@ -166,6 +177,7 @@ class Slideshow(tk.Toplevel):
             self.after_cancel(self.job)
         self.destroy()
         self.owner.slideshow = None
+        self.owner.dismissed = True
         self.owner.deiconify()
 
 
@@ -184,8 +196,10 @@ class App(tk.Tk):
         ttk.Label(frame, text=f"Windows v{APP_VERSION}").grid(row=1, column=0, columnspan=3, sticky="w", pady=(0, 14))
         ttk.Label(frame, text="Carpeta de fotos o ruta de red:").grid(row=2, column=0, columnspan=3, sticky="w")
         self.source = tk.StringVar(value=saved.get("source", ""))
-        ttk.Entry(frame, textvariable=self.source, width=62).grid(row=3, column=0, columnspan=2, sticky="ew")
-        ttk.Button(frame, text="Examinar…", command=self.choose).grid(row=3, column=2, padx=(8, 0))
+        self.entry = ttk.Entry(frame, textvariable=self.source, width=62)
+        self.entry.grid(row=3, column=0, columnspan=2, sticky="ew")
+        self.browse = ttk.Button(frame, text="Examinar…", command=self.choose)
+        self.browse.grid(row=3, column=2, padx=(8, 0))
 
         ttk.Label(frame, text="Desde el año:").grid(row=4, column=0, sticky="w", pady=(14, 0))
         ttk.Label(frame, text="Hasta el año (incluido):").grid(row=4, column=1, sticky="w", pady=(14, 0))
@@ -201,10 +215,32 @@ class App(tk.Tk):
         ttk.Spinbox(frame, from_=2, to=120, textvariable=self.seconds, width=12).grid(row=7, column=0, sticky="w")
         ttk.Spinbox(frame, from_=1, to=720, textvariable=self.minutes, width=12).grid(row=7, column=1, sticky="w")
 
-        self.start_button = ttk.Button(frame, text="Iniciar presentación 2×2", command=self.start)
-        self.start_button.grid(row=8, column=0, columnspan=3, sticky="ew", pady=(18, 8))
+        ttk.Label(frame, text="Presentación:").grid(row=8, column=0, sticky="w", pady=(8, 0))
+        mode = saved.get("mode")
+        self.mode = tk.StringVar(value=mode if mode in MODES else "Cuatro fotos (2×2)")
+        ttk.Combobox(frame, textvariable=self.mode, values=list(MODES), state="readonly").grid(row=8, column=1, sticky="w")
+        self.index = IndexPanel(frame, self.source, INDEX_DIR, classify_photo, self.lock_controls)
+        self.index.grid(row=9, column=0, columnspan=3, sticky="ew", pady=(12, 0))
+        self.start_button = ttk.Button(frame, text="Iniciar presentación", command=self.start)
+        self.start_button.grid(row=10, column=0, columnspan=3, sticky="ew", pady=(12, 4))
         self.status = ttk.Label(frame, text="Preparado.")
-        self.status.grid(row=9, column=0, columnspan=3, sticky="w")
+        self.status.grid(row=11, column=0, columnspan=3, sticky="w")
+
+    def lock_controls(self, busy):
+        for widget in (self.start_button, self.entry, self.browse):
+            widget.config(state="disabled" if busy else "normal")
+        if busy:
+            self.index.all_button.config(state="disabled")
+            self.index.folder_button.config(state="disabled")
+        else:
+            self.index.refresh()
+            config = self.load_config()
+            config["source"] = self.source.get().strip()
+            try:
+                CONFIG.parent.mkdir(parents=True, exist_ok=True)
+                CONFIG.write_text(json.dumps(config, indent=2), encoding="utf-8")
+            except OSError as exc:
+                messagebox.showwarning("Preferencias", str(exc), parent=self)
 
     @staticmethod
     def load_config() -> dict:
@@ -219,8 +255,13 @@ class App(tk.Tk):
             self.source.set(selected)
 
     def start(self) -> None:
-        root = Path(self.source.get().strip())
-        start, end = self.year_from.get(), self.year_to.get()
+        try:
+            root = self.index.catalog().root
+            start, end = self.year_from.get(), self.year_to.get()
+            seconds, minutes = self.seconds.get(), self.minutes.get()
+        except (ValueError, tk.TclError):
+            messagebox.showerror("Presentador", "Selecciona la carpeta y revisa los valores numéricos.")
+            return
         if not root.is_dir():
             messagebox.showerror("Presentador", "La carpeta o ruta de red no está disponible.")
             return
@@ -228,16 +269,23 @@ class App(tk.Tk):
             messagebox.showerror("Presentador", "El año inicial no puede ser posterior al final.")
             return
         config = {"source": str(root), "year_from": start, "year_to": end,
-                  "seconds": max(2, self.seconds.get()), "minutes": max(1, self.minutes.get())}
+                  "seconds": max(2, seconds), "minutes": max(1, minutes), "mode": self.mode.get()}
         CONFIG.parent.mkdir(parents=True, exist_ok=True)
         CONFIG.write_text(json.dumps(config, indent=2), encoding="utf-8")
-        self.start_button.config(state="disabled")
-        self.status.config(text="Indexando los años en paralelo…")
+        self.lock_controls(True)
+        self.dismissed = False
+        self.pending = []
+        self.status.config(text="Preparando la selección…")
         threading.Thread(target=self.scan, args=(root, start, end, config), daemon=True).start()
         self.after(100, self.poll_scan)
 
     def scan(self, root: Path, start: int, end: int, config: dict) -> None:
         try:
+            catalog = MediaIndex(root, INDEX_DIR, classify_photo)
+            if catalog.summary() is not None:
+                self.scan_queue.put(("batch", catalog.files(start, end), config))
+                self.scan_queue.put(("done", None, config))
+                return
             years = list(range(start, end + 1))
             with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(years))) as pool:
                 futures = [pool.submit(scan_year, root, year) for year in years]
@@ -251,18 +299,26 @@ class App(tk.Tk):
         try:
             while True:
                 kind, payload, config = self.scan_queue.get_nowait()
-                if kind == "batch" and payload:
+                if kind == "batch" and payload and not self.dismissed:
                     if self.slideshow is None:
-                        self.slideshow = Slideshow(self, payload, config["seconds"], config["minutes"])
+                        self.pending.extend(payload)
+                        amount = MODES[config["mode"]]
+                        if len(self.pending) < amount:
+                            continue
+                        self.slideshow = Slideshow(self, self.pending, config["seconds"], config["minutes"], amount)
+                        self.pending = []
                         self.withdraw()
                     else:
                         self.slideshow.add_photos(payload)
                 elif kind == "done":
-                    self.start_button.config(state="normal")
-                    if self.slideshow is None:
-                        messagebox.showerror("Presentador", "No se encontraron fotos con ‘copia’ o ‘ENC’ en ese intervalo.")
+                    self.lock_controls(False)
+                    self.status.config(text="Preparado.")
+                    if self.slideshow is None and not self.dismissed:
+                        messagebox.showinfo("Presentador", f"Fotos disponibles: {len(self.pending)}. "
+                                            "Revisa los años, el mosaico o actualiza el índice.")
                 elif kind == "error":
-                    self.start_button.config(state="normal")
+                    self.lock_controls(False)
+                    self.status.config(text="No se pudo iniciar el pase.")
                     messagebox.showerror("Presentador", payload)
         except queue.Empty:
             pass
