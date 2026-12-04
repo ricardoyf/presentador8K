@@ -24,7 +24,7 @@ gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk
 
 
-APP_VERSION = "2.5"
+APP_VERSION = "2.6"
 APP_ID = "local.ricardo.PresentadorFotosNAS"
 DEFAULT_URI = "smb://dsplay214.local/photo/"
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "presentador-fotos/config.json"
@@ -35,6 +35,7 @@ MAX_RENDER_HEIGHT = 1080
 MAX_HISTORY = 40
 DISPLAY_MODES = {
     "single": ("1 foto", 1, 1),
+    "grid2x1": ("2 fotos — mosaico 2×1 Full HD", 2, 1),
     "grid2x2": ("4 fotos — mosaico 2×2 Full HD", 2, 2),
 }
 NAME_FILTER = re.compile(r"(?:copia|enc)", re.IGNORECASE)

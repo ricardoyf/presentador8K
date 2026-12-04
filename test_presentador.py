@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from presentador_fotos import (
+    DISPLAY_MODES,
     MAX_RENDER_HEIGHT,
     MAX_RENDER_WIDTH,
     RandomDeck,
@@ -17,6 +18,9 @@ from presentador_fotos import (
 
 
 class PresentadorTests(unittest.TestCase):
+    def test_modo_dos_fotos_2x1(self):
+        self.assertEqual(DISPLAY_MODES["grid2x1"], ("2 fotos — mosaico 2×1 Full HD", 2, 1))
+
     def test_fecha_desde_nombre(self):
         root = Path("/fotos")
         self.assertEqual(photo_year_month(root / "varios/20240318_ENC_copia.jpg", root), (2024, 3))
